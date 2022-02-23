@@ -1835,7 +1835,6 @@ QCamera2HardwareInterface::~QCamera2HardwareInterface()
     m_stateMachine.releaseThread();
     closeCamera();
     m_perfLockMgr.releasePerfLock(PERF_LOCK_CLOSE_CAMERA);
-    m_perfLockMgr.releasePerfLock(PERF_LOCK_PRESET);
 
     if (m_pFovControl) {
         delete m_pFovControl;
@@ -1906,7 +1905,6 @@ int QCamera2HardwareInterface::openCamera(struct hw_device_t **hw_device)
     LOGI("[KPI Perf]: E PROFILE_OPEN_CAMERA camera id %d",
             mCameraId);
 
-    m_perfLockMgr.acquirePerfLock(PERF_LOCK_PRESET);
     m_perfLockMgr.acquirePerfLock(PERF_LOCK_OPEN_CAMERA);
 #ifdef FDLEAK_FLAG
     property_get("persist.vendor.camera.fdleak.enable", prop, "0");

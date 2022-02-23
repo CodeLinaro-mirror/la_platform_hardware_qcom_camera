@@ -76,10 +76,6 @@ typedef enum {
     MPCTLV3_ALL_CPUS_PWR_CLPS_DIS           = 0x40400000
 } perf_lock_params;
 
-static int32_t perfLockParamsPrecondition[] = {
-    MPCTLV3_DISPLAY_OFF_OPCODE,             0x1000,
-};
-
 static int32_t perfLockParamsOpenCamera[] = {
     #ifndef TARGET_MSM8996
     // Make sure big cluster is online
@@ -237,9 +233,6 @@ static int32_t perfLockParamsFlush[] = {
 };
 
 PerfLockInfo QCameraPerfLock::mPerfLockInfo[] = {
-    { //PERF_LOCK_PRESET
-      perfLockParamsPrecondition,
-      sizeof(perfLockParamsPrecondition)/sizeof(int32_t) },
     { //PERF_LOCK_OPEN_CAMERA
       perfLockParamsOpenCamera,
       sizeof(perfLockParamsOpenCamera)/sizeof(int32_t) },
@@ -613,11 +606,6 @@ bool QCameraPerfLock::acquirePerfLock(
     bool ret = true;
     Mutex::Autolock lock(mMutex);
 
-    if (mPerfLockType == PERF_LOCK_PRESET &&
-        !(QCameraCommon::is_target_SDM429())) {
-        return true;
-    }
-
 #ifdef SUPPORT_POWER_HINT_XML
     if ((mPerfLockType == PERF_LOCK_POWERHINT_PREVIEW) ||
                     (mPerfLockType == PERF_LOCK_POWERHINT_ENCODE)) {
@@ -701,11 +689,6 @@ bool QCameraPerfLock::releasePerfLock()
 {
     bool ret = true;
     Mutex::Autolock lock(mMutex);
-
-    if (mPerfLockType == PERF_LOCK_PRESET &&
-        !(QCameraCommon::is_target_SDM429())) {
-        return true;
-    }
 
 #ifdef SUPPORT_POWER_HINT_XML
    if (mHandle > 0) {

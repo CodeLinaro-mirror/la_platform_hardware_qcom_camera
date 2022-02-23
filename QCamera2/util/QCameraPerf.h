@@ -52,7 +52,6 @@ typedef int32_t (*perfLockRelease)(int);
 typedef int32_t  (*perf_hint)(int, char *, int, int);
 
 typedef enum {
-    PERF_LOCK_PRESET,
     PERF_LOCK_OPEN_CAMERA,
     PERF_LOCK_CLOSE_CAMERA,
     PERF_LOCK_START_PREVIEW,
