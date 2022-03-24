@@ -85,8 +85,6 @@ static int32_t perfLockParamsOpenCamera[] = {
     MPCTLV3_ALL_CPUS_PWR_CLPS_DIS,          0x1,
     MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
     MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_0, 0xFFF,
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_0, 0xFFF
 };
 
 static int32_t perfLockParamsCloseCamera[] = {
@@ -99,8 +97,6 @@ static int32_t perfLockParamsCloseCamera[] = {
     MPCTLV3_ALL_CPUS_PWR_CLPS_DIS,          0x1,
     MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
     MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_0, 0xFFF,
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_0, 0xFFF
 };
 
 static int32_t perfLockParamsStartPreview[] = {
@@ -113,8 +109,6 @@ static int32_t perfLockParamsStartPreview[] = {
     MPCTLV3_ALL_CPUS_PWR_CLPS_DIS,          0x1,
     MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
     MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_0, 0xFFF,
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_0, 0xFFF
 };
 
 static int32_t perfLockParamsTakeSnapshot[] = {
@@ -131,41 +125,18 @@ static int32_t perfLockParamsTakeSnapshot[] = {
     MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_0,    0x613,
     MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_1,    0x613
     #else
-    // Set little cluster cores to 1.555 GHz
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_0, 0x613,
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_1, 0x613,
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_2, 0x613,
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_3, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_0, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_1, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_2, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_3, 0x613,
-    // Set big cluster offline
-    MPCTLV3_MAX_ONLINE_CPU_CLUSTER_BIG,     0x0
+    //set CPU cloks to turbo
+    MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
+    MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
     #endif
 };
 
 static int32_t perfLockParamsTakeSnapshotSDM429[] = {
     // Disable power collapse
-    MPCTLV3_ALL_CPUS_PWR_CLPS_DIS,          0x1,
-    // Set little cluster cores to 1.555 GHz
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_0, 0x613,
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_1, 0x613,
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_2, 0x613,
-    MPCTLV3_MIN_FREQ_CLUSTER_LITTLE_CORE_3, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_0, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_1, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_2, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_LITTLE_CORE_3, 0x613,
-    // Set big cluster offline
-    MPCTLV3_MAX_ONLINE_CPU_CLUSTER_BIG,     0x4
-};
-
-static int32_t perfLockParamsTakeSnapshotQM215[] = {
-    // Disable power collapse
-    MPCTLV3_ALL_CPUS_PWR_CLPS_DIS,          0x1,
-    MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_0,    0x613,
-    MPCTLV3_MIN_ONLINE_CPU_CLUSTER_BIG,     0x4
+    MPCTLV3_ALL_CPUS_PWR_CLPS_DIS,            0x1,
+    //set CPU cloks to turbo
+    MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
+    MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_0,    0xFFF,
 };
 
 static int32_t perfLockParamsBokehSnapshot[] = {
@@ -186,18 +157,6 @@ static int32_t perfLockParamsBokehSnapshot[] = {
     MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_0, 0xFFF
 };
 
-
-static int32_t perfLockParamsTakeSnapshotsdm630[] = {
-    MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_0, 0x613,
-    MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_1, 0x613,
-    MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_2, 0x613,
-    MPCTLV3_MIN_FREQ_CLUSTER_BIG_CORE_3, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_0, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_1, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_2, 0x613,
-    MPCTLV3_MAX_FREQ_CLUSTER_BIG_CORE_3, 0x613,
-    MPCTLV3_MAX_ONLINE_CPU_CLUSTER_LITTLE,     0x0
-};
 
 PerfLockInfo QCameraPerfLock::mPerfLockInfo[] = {
     { //PERF_LOCK_OPEN_CAMERA
@@ -397,18 +356,7 @@ QCameraPerfLock* QCameraPerfLock::create(
         QCameraPerfLockIntf *perfLockIntf = QCameraPerfLockIntf::createSingleton();
         if (perfLockIntf) {
             perfLock = new QCameraPerfLock(perfLockType, perfLockIntf);
-            if ((perfLockType == PERF_LOCK_TAKE_SNAPSHOT) && (QCameraCommon::is_target_SDM630())) {
-                memcpy (perfLockParamsTakeSnapshot,perfLockParamsTakeSnapshotsdm630,
-                        sizeof(perfLockParamsTakeSnapshotsdm630));
-                mPerfLockInfo[perfLockType].perfLockParamsCount =
-                sizeof(perfLockParamsTakeSnapshotsdm630)/sizeof(int32_t);
-            } else if((perfLockType == PERF_LOCK_TAKE_SNAPSHOT) &&
-                       (QCameraCommon::is_target_QM215())) {
-                memcpy (perfLockParamsTakeSnapshot,perfLockParamsTakeSnapshotQM215,
-                        sizeof(perfLockParamsTakeSnapshotQM215));
-                mPerfLockInfo[perfLockType].perfLockParamsCount =
-                sizeof(perfLockParamsTakeSnapshotQM215)/sizeof(int32_t);
-           } else if ((perfLockType == PERF_LOCK_TAKE_SNAPSHOT) &&
+           if ((perfLockType == PERF_LOCK_TAKE_SNAPSHOT) &&
                        (QCameraCommon::is_target_SDM429())) {
                 memcpy (perfLockParamsTakeSnapshot,perfLockParamsTakeSnapshotSDM429,
                         sizeof(perfLockParamsTakeSnapshotSDM429));
