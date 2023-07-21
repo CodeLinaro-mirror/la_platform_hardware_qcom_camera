@@ -25,6 +25,11 @@
  * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ *
+ * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ *
  */
 
 // System dependencies
@@ -2411,8 +2416,12 @@ int32_t mm_jpeg_init(mm_jpeg_obj *my_obj)
   } else {
     my_obj->is_lib2d_enable = 0;
   }
+#ifndef LIB2D_ROTATION_ENABLE
+  my_obj->is_lib2d_enable = 0;
+#endif
   LOGD("IS lib2d_Enable %d", my_obj->is_lib2d_enable);
 
+#ifdef LIB2D_ROTATION_ENABLE
   if (my_obj->is_lib2d_enable) {
     cam_format_t lib2d_format;
     LOGD("Enable lib2d rotation");
@@ -2426,7 +2435,7 @@ int32_t mm_jpeg_init(mm_jpeg_obj *my_obj)
       my_obj->static_lib2d_handle = NULL;
     }
   }
-
+#endif
 
   return rc;
 }
@@ -2448,6 +2457,7 @@ int32_t mm_jpeg_deinit(mm_jpeg_obj *my_obj)
   int32_t rc = 0;
   uint32_t i = 0;
 
+#ifdef LIB2D_ROTATION_ENABLE
   if (my_obj->is_lib2d_enable) {
     lib2d_error lib2d_err = MM_LIB2D_SUCCESS;
     lib2d_err = mm_lib2d_deinit(my_obj->static_lib2d_handle);
@@ -2455,6 +2465,7 @@ int32_t mm_jpeg_deinit(mm_jpeg_obj *my_obj)
       LOGE("Error in mm_lib2d_deinit \n");
     }
   }
+#endif
 
   /* release jobmgr thread */
   rc = mm_jpeg_jobmgr_thread_release(my_obj);
@@ -2861,6 +2872,7 @@ int32_t mm_jpeg_start_job(mm_jpeg_obj *my_obj,
 
   memset(node, 0, sizeof(mm_jpeg_job_q_node_t));
   node->enc_info.encode_job = job->encode_job;
+#ifdef LIB2D_ROTATION_ENABLE
   if (my_obj->is_lib2d_enable) {
     if (p_session->lib2d_rotation_flag) {
       rc = mm_jpeg_lib2d_rotation(p_session, node, job, job_id);
@@ -2871,6 +2883,7 @@ int32_t mm_jpeg_start_job(mm_jpeg_obj *my_obj,
       }
     }
   }
+#endif
 
   if (p_session->thumb_from_main) {
     node->enc_info.encode_job.thumb_dim.src_dim =
