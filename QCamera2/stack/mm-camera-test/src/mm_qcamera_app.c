@@ -25,6 +25,11 @@
  * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ *
+ * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ *
  */
 
 // To remove
@@ -44,12 +49,14 @@
 #include "mm_qcamera_dbg.h"
 #include "mm_qcamera_app.h"
 
+#include <linux/dma-buf.h>
+#include <BufferAllocator/BufferAllocatorWrapper.h>
+
 static pthread_mutex_t app_mutex;
 static int thread_status = 0;
 static pthread_cond_t app_cond_v;
 
 #define MM_QCAMERA_APP_NANOSEC_SCALE 1000000000
-#if TARGET_ION_ABI_VERSION >= 2
 #ifndef CAM_CACHE_OPS
 #define CAM_CACHE_OPS
 enum {
@@ -61,7 +68,6 @@ enum {
 #define ION_IOC_INV_CACHES CAM_INV_CACHE
 #define ION_IOC_CLEAN_INV_CACHES CAM_CLEAN_INV_CACHE
 #endif //CAM_CACHE_OPS
-#endif //TARGET_ION_ABI_VERSION
 
 int mm_camera_app_timedwait(uint8_t seconds)
 {
@@ -137,19 +143,9 @@ int mm_app_allocate_ion_memory(mm_camera_app_buf_t *buf,
     int rc = MM_CAMERA_OK;
     struct ion_allocation_data alloc;
     struct ion_fd_data ion_info_fd;
-    int main_ion_fd = -1;
+    BufferAllocator *allocator = NULL;
+    char *dma_buf_heap_name = NULL;
     void *data = NULL;
-
-#ifndef TARGET_ION_ABI_VERSION
-    struct ion_handle_data handle_data;
-    main_ion_fd = open("/dev/ion", O_RDONLY);
-#else
-    main_ion_fd = ion_open();
-#endif //TARGET_ION_ABI_VERSION
-    if (main_ion_fd <= 0) {
-        LOGE("Ion dev open failed %s\n", strerror(errno));
-        goto ION_OPEN_FAILED;
-    }
 
     memset(&ion_info_fd, 0, sizeof(ion_info_fd));
     memset(&alloc, 0, sizeof(alloc));
@@ -159,27 +155,16 @@ int mm_app_allocate_ion_memory(mm_camera_app_buf_t *buf,
     alloc.align = 4096;
     alloc.heap_id_mask = ION_HEAP(ION_SYSTEM_HEAP_ID);
     alloc.flags = ION_FLAG_CACHED;
-#ifndef TARGET_ION_ABI_VERSION
-    rc = ioctl(main_ion_fd, ION_IOC_ALLOC, &alloc);
-#else
-    rc = ion_alloc_fd(main_ion_fd, alloc.len, alloc.align, alloc.heap_id_mask,
-              alloc.flags, &ion_info_fd.fd);
-#endif //TARGET_ION_ABI_VERSION
-    if (rc < 0) {
-        LOGE("ION allocation failed %s with rc = %d \n",strerror(errno), rc);
+    dma_buf_heap_name = (char *)"qcom,system";
+    // initialize a Buffer Allocator object
+    allocator = CreateDmabufHeapBufferAllocator();
+    ion_info_fd.fd = DmabufHeapAlloc(allocator, dma_buf_heap_name, alloc.len, 0, 0);
+    if (ion_info_fd.fd < 0) {
+        LOGE("ION allocation failed %s \n",strerror(errno));
         goto ION_ALLOC_FAILED;
     }
 
-#ifndef TARGET_ION_ABI_VERSION
-    ion_info_fd.handle = alloc.handle;
-    rc = ioctl(main_ion_fd, ION_IOC_SHARE, &ion_info_fd);
-    if (rc < 0) {
-        LOGE("ION map failed %s\n", strerror(errno));
-        goto ION_MAP_FAILED;
-    }
-#else
     ion_info_fd.handle = ion_info_fd.fd;
-#endif //TARGET_ION_ABI_VERSION
 
     data = mmap(NULL,
                 alloc.len,
@@ -193,7 +178,6 @@ int mm_app_allocate_ion_memory(mm_camera_app_buf_t *buf,
         goto ION_MAP_FAILED;
     }
 
-    buf->mem_info.main_ion_fd = main_ion_fd;
     buf->mem_info.fd = ion_info_fd.fd;
     buf->mem_info.handle = ion_info_fd.handle;
     buf->mem_info.size = alloc.len;
@@ -201,20 +185,11 @@ int mm_app_allocate_ion_memory(mm_camera_app_buf_t *buf,
     return MM_CAMERA_OK;
 
 ION_MAP_FAILED:
-#ifndef TARGET_ION_ABI_VERSION
-    memset(&handle_data, 0, sizeof(handle_data));
-    handle_data.handle = ion_info_fd.handle;
-    ioctl(main_ion_fd, ION_IOC_FREE, &handle_data);
-#else
     close(ion_info_fd.fd);
-#endif //TARGET_ION_ABI_VERSION
 ION_ALLOC_FAILED:
-#ifndef TARGET_ION_ABI_VERSION
-    close(main_ion_fd);
-#else
-    ion_close(main_ion_fd);
-#endif //TARGET_ION_ABI_VERSION
-ION_OPEN_FAILED:
+    if (allocator) {
+      FreeDmabufHeapBufferAllocator(allocator);
+    }
     return -MM_CAMERA_E_GENERAL;
 }
 
@@ -229,19 +204,6 @@ int mm_app_deallocate_ion_memory(mm_camera_app_buf_t *buf)
       close(buf->mem_info.fd);
       buf->mem_info.fd = -1;
   }
-
-  if (buf->mem_info.main_ion_fd >= 0) {
-      memset(&handle_data, 0, sizeof(handle_data));
-      handle_data.handle = buf->mem_info.handle;
-#ifndef  TARGET_ION_ABI_VERSION
-      ioctl(buf->mem_info.main_ion_fd, ION_IOC_FREE, &handle_data);
-      close(buf->mem_info.main_ion_fd);
-#else
-        close(handle_data.handle);
-        ion_close(buf->mem_info.main_ion_fd);
-#endif  // TARGET_ION_ABI_VERSION
-      buf->mem_info.main_ion_fd = -1;
-  }
   return rc;
 }
 
@@ -250,73 +212,41 @@ int mm_app_cache_ops(mm_camera_app_meminfo_t *mem_info,
                      int cmd)
 {
     int ret = MM_CAMERA_OK;
-#ifndef  TARGET_ION_ABI_VERSION
-    struct ion_flush_data cache_inv_data;
-    struct ion_custom_data custom_data;
+    struct dma_buf_sync buf_sync_start;
+    struct dma_buf_sync buf_sync_end;
 
-#ifdef USE_ION
-    if (NULL == mem_info) {
-        LOGE("mem_info is NULL, return here");
-        return -MM_CAMERA_E_GENERAL;
+    /* ION_IOC_CLEAN_CACHES-->call the DMA_BUF_IOCTL_SYNC IOCTL with flags DMA_BUF_SYNC_START
+       and DMA_BUF_SYNC_WRITE and then call the DMA_BUF_IOCTL_SYNC IOCTL with flags DMA_BUF_SYNC_END
+       and DMA_BUF_SYNC_WRITE
+       ION_IOC_INV_CACHES-->call the DMA_BUF_IOCTL_SYNC IOCT with flags DMA_BUF_SYNC_START and
+       DMA_BUF_SYNC_WRITE and then call the DMA_BUF_IOCTL_SYNC IOCT with flags DMA_BUF_SYNC_END
+       and DMA_BUF_SYNC_READ
+    */
+
+    switch (cmd) {
+    case CAM_INV_CACHE:
+      buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE;
+      buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_READ;
+      break;
+    case CAM_CLEAN_CACHE:
+      buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE;
+      buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_WRITE;
+      break;
+    default:
+    case CAM_CLEAN_INV_CACHE:
+      buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW;
+      buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_RW;
+      break;
     }
 
-    memset(&cache_inv_data, 0, sizeof(cache_inv_data));
-    memset(&custom_data, 0, sizeof(custom_data));
-    cache_inv_data.vaddr = mem_info->data;
-    cache_inv_data.fd = mem_info->fd;
-    cache_inv_data.handle = mem_info->handle;
-    cache_inv_data.length = (unsigned int)mem_info->size;
-    custom_data.cmd = (unsigned int)cmd;
-    custom_data.arg = (unsigned long)&cache_inv_data;
-
-    LOGD("addr = %p, fd = %d, handle = %lx length = %d, ION Fd = %d",
-         cache_inv_data.vaddr, cache_inv_data.fd,
-         (unsigned long)cache_inv_data.handle, cache_inv_data.length,
-         mem_info->main_ion_fd);
-    if(mem_info->main_ion_fd >= 0) {
-        if(ioctl(mem_info->main_ion_fd, ION_IOC_CUSTOM, &custom_data) < 0) {
-            LOGE("Cache Invalidate failed\n");
-            ret = -MM_CAMERA_E_GENERAL;
-        }
+    ret= ioctl(mem_info->fd, DMA_BUF_IOCTL_SYNC, &buf_sync_start.flags);
+    if (ret) {
+        LOGE("Failed first DMA_BUF_IOCTL_SYNC start\n");
     }
-#endif
-#else
-  struct dma_buf_sync buf_sync_start;
-  struct dma_buf_sync buf_sync_end;
-
-  /* ION_IOC_CLEAN_CACHES-->call the DMA_BUF_IOCTL_SYNC IOCTL with flags DMA_BUF_SYNC_START
-     and DMA_BUF_SYNC_WRITE and then call the DMA_BUF_IOCTL_SYNC IOCTL with flags DMA_BUF_SYNC_END
-     and DMA_BUF_SYNC_WRITE
-     ION_IOC_INV_CACHES-->call the DMA_BUF_IOCTL_SYNC IOCT with flags DMA_BUF_SYNC_START and
-     DMA_BUF_SYNC_WRITE and then call the DMA_BUF_IOCTL_SYNC IOCT with flags DMA_BUF_SYNC_END
-     and DMA_BUF_SYNC_READ
-  */
-
-  switch (cmd) {
-  case CAM_INV_CACHE:
-    buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE;
-    buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_READ;
-    break;
-  case CAM_CLEAN_CACHE:
-    buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE;
-    buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_WRITE;
-    break;
-  default:
-  case CAM_CLEAN_INV_CACHE:
-    buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW;
-    buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_RW;
-    break;
-  }
-
-  ret= ioctl(mem_info->fd, DMA_BUF_IOCTL_SYNC, &buf_sync_start.flags);
-  if (ret) {
-      LOGE("Failed first DMA_BUF_IOCTL_SYNC start\n");
-  }
-  ret = ioctl(mem_info->fd, DMA_BUF_IOCTL_SYNC, &buf_sync_end.flags);
-  if (ret) {
-      LOGE("Failed first DMA_BUF_IOCTL_SYNC End\n");
-  }
-#endif  // TARGET_ION_ABI_VERSION
+    ret = ioctl(mem_info->fd, DMA_BUF_IOCTL_SYNC, &buf_sync_end.flags);
+    if (ret) {
+        LOGE("Failed first DMA_BUF_IOCTL_SYNC End\n");
+    }
     return ret;
 }
 
@@ -374,11 +304,6 @@ int mm_app_alloc_bufs(mm_camera_app_buf_t* app_bufs,
                       size_t multipleOf)
 {
     uint32_t i, j;
-    unsigned int ion_type = 0x1 << CAMERA_ION_FALLBACK_HEAP_ID;
-
-    if (is_streambuf) {
-        ion_type |= 0x1 << CAMERA_ION_HEAP_ID;
-    }
 
     for (i = 0; i < num_bufs ; i++) {
         if ( 0 < multipleOf ) {
@@ -390,7 +315,7 @@ int mm_app_alloc_bufs(mm_camera_app_buf_t* app_bufs,
         } else {
             app_bufs[i].mem_info.size = frame_offset_info->frame_len;
         }
-        mm_app_allocate_ion_memory(&app_bufs[i], ion_type);
+        mm_app_allocate_ion_memory(&app_bufs[i], ION_HEAP(ION_SYSTEM_HEAP_ID));
 
         app_bufs[i].buf.buf_idx = i;
         app_bufs[i].buf.planes_buf.num_planes = (int8_t)frame_offset_info->num_planes;

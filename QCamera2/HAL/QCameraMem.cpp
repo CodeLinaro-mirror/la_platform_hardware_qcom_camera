@@ -25,6 +25,11 @@
  * OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
  * IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ *
+ * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ *
  */
 #define LOG_TAG "QCameraHWI_Mem"
 
@@ -55,6 +60,9 @@ typedef struct encoder_media_buffer_type media_metadata_buffer;
 extern "C" {
 #include "mm_camera_dbg.h"
 #include "mm_camera_interface.h"
+#include <linux/dma-buf.h>
+#include <BufferAllocator/BufferAllocatorWrapper.h>
+#include <vmmem_wrapper.h>
 }
 
 using namespace android;
@@ -124,32 +132,6 @@ int QCameraMemory::cacheOpsInternal(uint32_t index, unsigned int cmd, void *vadd
     }
 
     int ret = OK;
-#ifndef TARGET_ION_ABI_VERSION
-    struct ion_flush_data cache_inv_data;
-    struct ion_custom_data custom_data;
-
-    if (index >= mBufferCount) {
-        LOGE("index %d out of bound [0, %d)", index, mBufferCount);
-        return BAD_INDEX;
-    }
-
-    memset(&cache_inv_data, 0, sizeof(cache_inv_data));
-    memset(&custom_data, 0, sizeof(custom_data));
-    cache_inv_data.vaddr = vaddr;
-    cache_inv_data.fd = mMemInfo[index].fd;
-    cache_inv_data.handle = mMemInfo[index].handle;
-    cache_inv_data.length =
-            ( /* FIXME: Should remove this after ION interface changes */ unsigned int)
-            mMemInfo[index].size;
-    custom_data.cmd = cmd;
-    custom_data.arg = (unsigned long)&cache_inv_data;
-
-    LOGD("addr = %p, fd = %d, handle = %lx length = %d, ION Fd = %d",
-          cache_inv_data.vaddr, cache_inv_data.fd,
-         (unsigned long)cache_inv_data.handle, cache_inv_data.length,
-         mMemInfo[index].main_ion_fd);
-    ret = ioctl(mMemInfo[index].main_ion_fd, ION_IOC_CUSTOM, &custom_data);
-#else
     struct dma_buf_sync buf_sync_start;
     struct dma_buf_sync buf_sync_end;
 
@@ -163,18 +145,18 @@ int QCameraMemory::cacheOpsInternal(uint32_t index, unsigned int cmd, void *vadd
 
     switch (cmd) {
     case CAM_INV_CACHE:
-      buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE;
-      buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_READ;
-      break;
+        buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE;
+        buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_READ;
+        break;
     case CAM_CLEAN_CACHE:
-      buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE;
-      buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_WRITE;
-      break;
+        buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE;
+        buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_WRITE;
+        break;
     default:
     case CAM_CLEAN_INV_CACHE:
-      buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW;
-      buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_RW;
-      break;
+        buf_sync_start.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW;
+        buf_sync_end.flags   = DMA_BUF_SYNC_END   | DMA_BUF_SYNC_RW;
+        break;
     }
 
     ret = ioctl(mMemInfo[index].fd, DMA_BUF_IOCTL_SYNC, &buf_sync_start.flags);
@@ -185,8 +167,7 @@ int QCameraMemory::cacheOpsInternal(uint32_t index, unsigned int cmd, void *vadd
     if (ret) {
         LOGE("Failed first DMA_BUF_IOCTL_SYNC End\n");
     }
-  (void) vaddr;
-#endif //TARGET_ION_ABI_VERSION
+    (void) vaddr;
     if (ret < 0) {
         LOGE("Cache Invalidate failed: %s\n", strerror(errno));
     }
@@ -503,20 +484,14 @@ int QCameraMemory::allocOneBuffer(QCameraMemInfo &memInfo,
         unsigned int heap_id, size_t size, bool cached, bool secure_mode)
 {
     int rc = OK;
-    int main_ion_fd = -1;
     struct ion_allocation_data alloc;
     struct ion_fd_data ion_info_fd;
-
-#ifndef TARGET_ION_ABI_VERSION
-    struct ion_handle_data handle_data;
-    main_ion_fd = open("/dev/ion", O_RDONLY);
-#else
-    main_ion_fd = ion_open();
-#endif
-    if (main_ion_fd < 0) {
-        LOGE("Ion dev open failed: %s\n", strerror(errno));
-        goto ION_OPEN_FAILED;
-    }
+    BufferAllocator *allocator = NULL;
+    VmMem *vmmem = CreateVmMem();
+    VmHandle vmhand_arr[3] = {0, 0};
+    uint32_t perm_arr[3] = {0, 0};
+    uint32_t num_vmids = 0;
+    char *dma_buf_heap_name = NULL;
 
     memset(&ion_info_fd, 0, sizeof(ion_info_fd));
     memset(&alloc, 0, sizeof(alloc));
@@ -528,63 +503,57 @@ int QCameraMemory::allocOneBuffer(QCameraMemInfo &memInfo,
         alloc.flags = ION_FLAG_CACHED;
     }
     alloc.heap_id_mask = heap_id;
+    dma_buf_heap_name = (char *)"qcom,system";
     if (secure_mode) {
-        LOGD("Allocate secure buffer\n");
-        if (QCameraCommon::is_target_SDM450())
-            alloc.heap_id_mask = ION_HEAP(ION_CP_MM_HEAP_ID);
-        else
-            alloc.heap_id_mask = ION_HEAP(ION_SECURE_DISPLAY_HEAP_ID);
+        alloc.heap_id_mask = ION_HEAP(ION_SECURE_DISPLAY_HEAP_ID);
         alloc.flags = ION_FLAG_SECURE | ION_FLAG_CP_CAMERA;
         alloc.align = 2097152; // 2 MiB alignment to be able to protect later
         alloc.len = (alloc.len + 2097152U) & (~2097152U);
+        // Allocate form "qcom,display" and lend memory to CP_CAMERA
+        dma_buf_heap_name = (char *)"qcom,secure-display";
+        vmhand_arr[num_vmids] = FindVmByName(vmmem, "qcom,cp_camera");
+        perm_arr[num_vmids] = VMMEM_READ | VMMEM_WRITE;
+        num_vmids++;
     }
-
-#ifndef TARGET_ION_ABI_VERSION
-    rc = ioctl(main_ion_fd, ION_IOC_ALLOC, &alloc);
-#else
-    rc = ion_alloc_fd(main_ion_fd, alloc.len, alloc.align, alloc.heap_id_mask,
-              alloc.flags, &ion_info_fd.fd);
-#endif //TARGET_ION_ABI_VERSION
-    if (rc < 0) {
-        LOGE("ION allocation failed: %s\n", strerror(errno));
+    // initialize a Buffer Allocator object
+    allocator = CreateDmabufHeapBufferAllocator();
+    ion_info_fd.fd = DmabufHeapAlloc(allocator, dma_buf_heap_name, alloc.len, 0, 0);
+    if (ion_info_fd.fd < 0) {
+        LOGE("DmabufHeapAlloc allocation failed: %s\n", strerror(errno));
         goto ION_ALLOC_FAILED;
     }
-
-#ifndef TARGET_ION_ABI_VERSION
-    ion_info_fd.handle = alloc.handle;
-    rc = ioctl(main_ion_fd, ION_IOC_SHARE, &ion_info_fd);
-    if (rc < 0) {
-        LOGE("ION map failed %s\n", strerror(errno));
-        goto ION_MAP_FAILED;
+    if (secure_mode) {
+        rc = LendDmabuf(vmmem, ion_info_fd.fd, vmhand_arr, perm_arr, num_vmids);
+        if (rc < 0) {
+            LOGE("LEND failed: %s\n", strerror(errno));
+            goto ION_ALLOC_FAILED;
+        }
     }
-#else
-    ion_info_fd.handle = ion_info_fd.fd;
-#endif //TARGET_ION_ABI_VERSION
 
-    memInfo.main_ion_fd = main_ion_fd;
+    ion_info_fd.handle = ion_info_fd.fd;
+
     memInfo.fd = ion_info_fd.fd;
     memInfo.handle = ion_info_fd.handle;
     memInfo.size = alloc.len;
     memInfo.cached = cached;
     memInfo.heap_id = heap_id;
 
-    LOGH("ION buffer %lx with size %d allocated memInfo.fd: %d main_ion_fd: %d",
-            (unsigned long)memInfo.handle, alloc.len, memInfo.fd, main_ion_fd);
+    LOGH("ION buffer %lx with size %d allocated memInfo.fd: %d ",
+            (unsigned long)memInfo.handle, alloc.len, memInfo.fd);
+    if (allocator) {
+        FreeDmabufHeapBufferAllocator(allocator);
+    }
+    FreeVmMem(vmmem);
     return OK;
 
-#ifndef TARGET_ION_ABI_VERSION
-ION_MAP_FAILED:
-    memset(&handle_data, 0, sizeof(handle_data));
-    handle_data.handle = ion_info_fd.handle;
-    ioctl(main_ion_fd, ION_IOC_FREE, &handle_data);
-#endif //TARGET_ION_ABI_VERSION
 ION_ALLOC_FAILED:
-#ifndef TARGET_ION_ABI_VERSION
-    close(main_ion_fd);
-#else
-    ion_close(main_ion_fd);
-#endif //TARGET_ION_ABI_VERSION
-ION_OPEN_FAILED:
+    if (allocator) {
+        FreeDmabufHeapBufferAllocator(allocator);
+    }
+    FreeVmMem(vmmem);
+    if (ion_info_fd.fd > 0) {
+        close(ion_info_fd.fd);
+    }
     return NO_MEMORY;
 
 }
@@ -601,7 +570,6 @@ ION_OPEN_FAILED:
  *==========================================================================*/
 void QCameraMemory::deallocOneBuffer(QCameraMemInfo &memInfo)
 {
-    struct ion_handle_data handle_data;
 
     LOGH("memInfo.fd: %d main_ion_fd: %d", memInfo.fd, memInfo.main_ion_fd);
 
@@ -610,17 +578,6 @@ void QCameraMemory::deallocOneBuffer(QCameraMemInfo &memInfo)
         memInfo.fd = -1;
     }
 
-    if (memInfo.main_ion_fd >= 0) {
-        memset(&handle_data, 0, sizeof(handle_data));
-        handle_data.handle = memInfo.handle;
-#ifndef  TARGET_ION_ABI_VERSION
-        ioctl(memInfo.main_ion_fd, ION_IOC_FREE, &handle_data);
-        close(memInfo.main_ion_fd);
-#else
-        ion_close(memInfo.main_ion_fd);
-#endif  // TARGET_ION_ABI_VERSION
-        memInfo.main_ion_fd = -1;
-    }
     memInfo.handle = 0;
     memInfo.size = 0;
 }
@@ -866,11 +823,7 @@ int QCameraHeapMemory::allocate(uint8_t count, size_t size)
 {
     int rc = -1;
     ATRACE_BEGIN_SNPRINTF("%s %zu %d", "HeapMemsize", size, count);
-#ifndef TARGET_ION_ABI_VERSION
-    uint32_t heap_id_mask = 0x1 << ION_IOMMU_HEAP_ID;
-#else
-    uint32_t heap_id_mask = 0x1 << ION_SYSTEM_HEAP_ID;
-#endif // TARGET_ION_ABI_VERSION
+    uint32_t heap_id_mask = ION_HEAP(ION_SYSTEM_HEAP_ID);
     if (mBufType & QCAMERA_MEM_TYPE_SECURE) {
         rc = alloc(count, size, heap_id_mask);
         if (rc < 0) {
@@ -929,11 +882,7 @@ int QCameraHeapMemory::allocate(uint8_t count, size_t size)
 int QCameraHeapMemory::allocateMore(uint8_t count, size_t size)
 {
     ATRACE_BEGIN_SNPRINTF("%s %zu %d", "HeapMemsize", size, count);
-#ifndef TARGET_ION_ABI_VERSION
-    uint32_t heap_id_mask = 0x1 << ION_IOMMU_HEAP_ID;
-#else
-    uint32_t heap_id_mask = 0x1 << ION_SYSTEM_HEAP_ID;
-#endif // TARGET_ION_ABI_VERSION
+    uint32_t heap_id_mask = ION_HEAP(ION_SYSTEM_HEAP_ID);
     int rc = alloc(count, size, heap_id_mask);
     if (rc < 0) {
         ATRACE_END();
@@ -1174,11 +1123,7 @@ QCameraStreamMemory::~QCameraStreamMemory()
 int QCameraStreamMemory::allocate(uint8_t count, size_t size)
 {
     ATRACE_BEGIN_SNPRINTF("%s %zu %d", "StreamMemsize", size, count);
-#ifndef TARGET_ION_ABI_VERSION
-    uint32_t heap_id_mask = 0x1 << ION_IOMMU_HEAP_ID;
-#else
-    uint32_t heap_id_mask = 0x1 << ION_SYSTEM_HEAP_ID;
-#endif // TARGET_ION_ABI_VERSION
+    uint32_t heap_id_mask = ION_HEAP(ION_SYSTEM_HEAP_ID);
     int rc = alloc(count, size, heap_id_mask);
     if (rc < 0) {
         ATRACE_END();
@@ -1200,7 +1145,6 @@ int QCameraStreamMemory::allocate(uint8_t count, size_t size)
 /*===========================================================================
  * FUNCTION   : allocateMore
  *
- * DESCRIPTION: allocate more requested number of buffers of certain size
  *
  * PARAMETERS :
  *   @count   : number of buffers to be allocated
@@ -1213,11 +1157,7 @@ int QCameraStreamMemory::allocate(uint8_t count, size_t size)
 int QCameraStreamMemory::allocateMore(uint8_t count, size_t size)
 {
     ATRACE_BEGIN_SNPRINTF("%s %zu %d", "StreamMemsize", size, count);
-#ifndef TARGET_ION_ABI_VERSION
-    uint32_t heap_id_mask = 0x1 << ION_IOMMU_HEAP_ID;
-#else
-    uint32_t heap_id_mask = 0x1 << ION_SYSTEM_HEAP_ID;
-#endif // TARGET_ION_ABI_VERSION
+    uint32_t heap_id_mask = ION_HEAP(ION_SYSTEM_HEAP_ID);
     int rc = alloc(count, size, heap_id_mask);
     if (rc < 0) {
         ATRACE_END();
@@ -2150,27 +2090,10 @@ int QCameraGrallocMemory::displayBuffer(uint32_t index)
 
             mPrivateHandle[dequeuedIdx] =
                     (struct private_handle_t *)(*mBufferHandle[dequeuedIdx]);
-#ifndef TARGET_ION_ABI_VERSION
-            mMemInfo[dequeuedIdx].main_ion_fd = open("/dev/ion", O_RDONLY);
-#else
-            mMemInfo[dequeuedIdx].main_ion_fd = ion_open();
-#endif //TARGET_ION_ABI_VERSION
-            if (mMemInfo[dequeuedIdx].main_ion_fd < 0) {
-                LOGE("failed: could not open ion device");
-                return BAD_INDEX;
-            }
             struct ion_fd_data ion_info_fd;
             memset(&ion_info_fd, 0, sizeof(ion_info_fd));
             ion_info_fd.fd = mPrivateHandle[dequeuedIdx]->fd;
-#ifndef TARGET_ION_ABI_VERSION
-            if (ioctl(mMemInfo[dequeuedIdx].main_ion_fd,
-                      ION_IOC_IMPORT, &ion_info_fd) < 0) {
-                LOGE("ION import failed\n");
-                return BAD_INDEX;
-            }
-#else
             ion_info_fd.handle = ion_info_fd.fd;
-#endif
             if (mBufType & QCAMERA_MEM_TYPE_SECURE) {
                 LOGD("mBufType is QCAMERA_MEM_TYPE_SECURE. skip mGetMemory");
             }else {
@@ -2180,9 +2103,8 @@ int QCameraGrallocMemory::displayBuffer(uint32_t index)
                         1,
                         mCallbackCookie);
             }
-            LOGH("idx = %d, fd = %d, main_ion_fd = %d, size = %d, offset = %d",
+            LOGH("idx = %d, fd = %d, size = %d, offset = %d",
                      dequeuedIdx, mPrivateHandle[dequeuedIdx]->fd,
-                    mMemInfo[dequeuedIdx].main_ion_fd,
                     mPrivateHandle[dequeuedIdx]->size,
                     mPrivateHandle[dequeuedIdx]->offset);
             mMemInfo[dequeuedIdx].fd = mPrivateHandle[dequeuedIdx]->fd;
@@ -2291,31 +2213,6 @@ int32_t QCameraGrallocMemory::dequeueBuffer()
                     (struct private_handle_t *)(*mBufferHandle[dequeuedIdx]);
             //update max fps info
             setMetaData(mPrivateHandle[dequeuedIdx], UPDATE_REFRESH_RATE, (void*)&mMaxFPS);
-#ifndef TARGET_ION_ABI_VERSION
-            mMemInfo[dequeuedIdx].main_ion_fd = open("/dev/ion", O_RDONLY);
-#else
-            mMemInfo[dequeuedIdx].main_ion_fd = ion_open();
-#endif //TARGET_ION_ABI_VERSION
-            if (mMemInfo[dequeuedIdx].main_ion_fd < 0) {
-                LOGE("failed: could not open ion device");
-                return BAD_INDEX;
-            }
-            struct ion_fd_data ion_info_fd;
-            memset(&ion_info_fd, 0, sizeof(ion_info_fd));
-#ifndef TARGET_ION_ABI_VERSION
-            ion_info_fd.fd = mPrivateHandle[dequeuedIdx]->fd;
-            if (ioctl(mMemInfo[dequeuedIdx].main_ion_fd,
-                    ION_IOC_IMPORT, &ion_info_fd) < 0) {
-                LOGE("ION import failed\n");
-                return BAD_INDEX;
-            }
-#else
-           if(ion_import(mMemInfo[dequeuedIdx].main_ion_fd,  ion_info_fd.fd,  &ion_info_fd.handle) < 0)
-           {
-               LOGE("ION import failed\n");
-               return BAD_INDEX;
-           }
-#endif //TARGET_ION_ABI_VERSION
             setMetaData(mPrivateHandle[dequeuedIdx], UPDATE_COLOR_SPACE,
                     &mColorSpace);
             if (mBufType & QCAMERA_MEM_TYPE_SECURE) {
@@ -2335,7 +2232,6 @@ int32_t QCameraGrallocMemory::dequeueBuffer()
             mMemInfo[dequeuedIdx].fd = mPrivateHandle[dequeuedIdx]->fd;
             mMemInfo[dequeuedIdx].size =
                     (size_t)mPrivateHandle[dequeuedIdx]->size;
-            mMemInfo[dequeuedIdx].handle = ion_info_fd.handle;
 
             mMappableBuffers++;
         }
@@ -2448,14 +2344,7 @@ int QCameraGrallocMemory::allocate(uint8_t count, size_t /*size*/)
                 struct ion_handle_data ion_handle;
                 memset(&ion_handle, 0, sizeof(ion_handle));
                 ion_handle.handle = mMemInfo[i].handle;
-#ifndef TARGET_ION_ABI_VERSION
-                if (ioctl(mMemInfo[i].main_ion_fd, ION_IOC_FREE, &ion_handle) < 0) {
-                    ALOGE("ion free failed");
-                }
-                close(mMemInfo[i].main_ion_fd);
-#else
-                ion_close(mMemInfo[i].main_ion_fd);
-#endif //TARGET_ION_ABI_VERSION
+                close(mMemInfo[i].fd);
                 if(mLocalFlag[i] != BUFFER_NOT_OWNED) {
                     err = mWindow->cancel_buffer(mWindow, mBufferHandle[i]);
                     LOGH("cancel_buffer: hdl =%p", (*mBufferHandle[i]));
@@ -2471,66 +2360,6 @@ int QCameraGrallocMemory::allocate(uint8_t count, size_t /*size*/)
             (struct private_handle_t *)(*mBufferHandle[cnt]);
         //update max fps info
         setMetaData(mPrivateHandle[cnt], UPDATE_REFRESH_RATE, (void*)&mMaxFPS);
-#ifndef TARGET_ION_ABI_VERSION
-        mMemInfo[cnt].main_ion_fd = open("/dev/ion", O_RDONLY);
-#else
-        mMemInfo[cnt].main_ion_fd = ion_open();
-#endif //TARGET_ION_ABI_VERSION
-        if (mMemInfo[cnt].main_ion_fd < 0) {
-            LOGE("failed: could not open ion device");
-            for(int i = 0; i < cnt; i++) {
-                struct ion_handle_data ion_handle;
-                memset(&ion_handle, 0, sizeof(ion_handle));
-                ion_handle.handle = mMemInfo[i].handle;
-#ifndef TARGET_ION_ABI_VERSION
-                if (ioctl(mMemInfo[i].main_ion_fd, ION_IOC_FREE, &ion_handle) < 0) {
-                    LOGE("ion free failed");
-                }
-                close(mMemInfo[i].main_ion_fd);
-#else
-                ion_close(mMemInfo[i].main_ion_fd);
-#endif //TARGET_ION_ABI_VERSION
-                if(mLocalFlag[i] != BUFFER_NOT_OWNED) {
-                    err = mWindow->cancel_buffer(mWindow, mBufferHandle[i]);
-                    LOGH("cancel_buffer: hdl =%p", (*mBufferHandle[i]));
-                }
-                mLocalFlag[i] = BUFFER_NOT_OWNED;
-                mBufferHandle[i] = NULL;
-            }
-            reset();
-            ret = UNKNOWN_ERROR;
-            goto end;
-        } else {
-            ion_info_fd.fd = mPrivateHandle[cnt]->fd;
-#ifndef TARGET_ION_ABI_VERSION
-            if (ioctl(mMemInfo[cnt].main_ion_fd,
-                      ION_IOC_IMPORT, &ion_info_fd) < 0) {
-                LOGE("ION import failed\n");
-                for(int i = 0; i < cnt; i++) {
-                    struct ion_handle_data ion_handle;
-                    memset(&ion_handle, 0, sizeof(ion_handle));
-                    ion_handle.handle = mMemInfo[i].handle;
-                    if (ioctl(mMemInfo[i].main_ion_fd, ION_IOC_FREE, &ion_handle) < 0) {
-                        LOGE("ion free failed");
-                    }
-                    close(mMemInfo[i].main_ion_fd);
-
-                    if(mLocalFlag[i] != BUFFER_NOT_OWNED) {
-                        err = mWindow->cancel_buffer(mWindow, mBufferHandle[i]);
-                        LOGH("cancel_buffer: hdl =%p", (*mBufferHandle[i]));
-                    }
-                    mLocalFlag[i] = BUFFER_NOT_OWNED;
-                    mBufferHandle[i] = NULL;
-                }
-                close(mMemInfo[cnt].main_ion_fd);
-                reset();
-                ret = UNKNOWN_ERROR;
-                goto end;
-            }
-#else
-           ion_info_fd.handle = ion_info_fd.fd;
-#endif //TARGET_ION_ABI_VERSION
-        }
         setMetaData(mPrivateHandle[cnt], UPDATE_COLOR_SPACE, &mColorSpace);
 
         if (mBufType & QCAMERA_MEM_TYPE_SECURE) {
@@ -2549,7 +2378,7 @@ int QCameraGrallocMemory::allocate(uint8_t count, size_t /*size*/)
               mPrivateHandle[cnt]->offset);
         mMemInfo[cnt].fd = mPrivateHandle[cnt]->fd;
         mMemInfo[cnt].size = (size_t)mPrivateHandle[cnt]->size;
-        mMemInfo[cnt].handle = ion_info_fd.handle;
+        mMemInfo[cnt].handle = mPrivateHandle[cnt]->fd;
     }
 
     //Cancel min_undequeued_buffer buffers back to the window
@@ -2604,17 +2433,7 @@ void QCameraGrallocMemory::deallocate()
         if (mCameraMemory[cnt] != NULL) {
             mCameraMemory[cnt]->release(mCameraMemory[cnt]);
         }
-        struct ion_handle_data ion_handle;
-        memset(&ion_handle, 0, sizeof(ion_handle));
-        ion_handle.handle = mMemInfo[cnt].handle;
-#ifndef TARGET_ION_ABI_VERSION
-        if (ioctl(mMemInfo[cnt].main_ion_fd, ION_IOC_FREE, &ion_handle) < 0) {
-            LOGE("ion free failed");
-        }
-        close(mMemInfo[cnt].main_ion_fd);
-#else
-       ion_close(mMemInfo[cnt].main_ion_fd);
-#endif //TARGET_ION_ABI_VERSION
+        close(mMemInfo[cnt].fd);
         LOGH("cnt: %d mMemInfo[cnt].main_ion_fd: %d mMemInfo[cnt].fd: %d",
                 cnt, mMemInfo[cnt].main_ion_fd, mMemInfo[cnt].fd);
         if(mLocalFlag[cnt] != BUFFER_NOT_OWNED) {
