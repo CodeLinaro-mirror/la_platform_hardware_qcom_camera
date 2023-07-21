@@ -31,6 +31,8 @@ LOCAL_C_INCLUDES += \
     $(LOCAL_PATH)/../mm-camera-interface/inc \
 
 LOCAL_HEADER_LIBRARIES := libutils_headers
+LOCAL_HEADER_LIBRARIES += qti_camera_kernel_uapi
+LOCAL_HEADER_LIBRARIES += qti_camera_imglib_headers
 ifeq ($(strip $(TARGET_USES_ION)),true)
     LOCAL_CFLAGS += -DUSE_ION
 endif

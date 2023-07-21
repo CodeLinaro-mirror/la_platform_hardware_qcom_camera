@@ -19,7 +19,7 @@ LOCAL_SHARED_LIBRARIES:= \
     libstagefright \
     libstagefright_foundation \
 
-ifneq (1,$(filter 1,$(shell echo "$$(( $(PLATFORM_SDK_VERSION) >= 18 ))" )))
+ifneq ($(call math_gt_or_eq,$(PLATFORM_SDK_VERSION),18),true)
 
 LOCAL_SHARED_LIBRARIES += \
     libmedia_native
@@ -60,7 +60,7 @@ LOCAL_MODULE_TAGS:= tests
 LOCAL_CFLAGS += -Wall -Wextra -Werror -Wno-unused-parameter
 LOCAL_CFLAGS += -O0
 
-ifeq (1,$(filter 1,$(shell echo "$$(( $(PLATFORM_SDK_VERSION) >= 20 ))" )))
+ifeq ($(call math_gt_or_eq,$(PLATFORM_SDK_VERSION),20),true)
 
 LOCAL_CFLAGS += -DUSE_SDK_20_OR_HIGHER
 

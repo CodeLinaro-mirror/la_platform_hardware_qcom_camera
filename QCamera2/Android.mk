@@ -7,8 +7,8 @@ include $(CLEAR_VARS)
 SDCLANG_COMMON_DEFS := $(LOCAL_PATH)/sdllvm-common-defs.mk
 SDCLANG_FLAG_DEFS := $(LOCAL_PATH)/sdllvm-flag-defs.mk
 
-LOCAL_COPY_HEADERS_TO := qcom/camera
-LOCAL_COPY_HEADERS := QCameraFormat.h
+#LOCAL_COPY_HEADERS_TO := qcom/camera
+#LOCAL_COPY_HEADERS := QCameraFormat.h
 
 ifneq ($(call is-platform-sdk-version-at-least,28),true)
 IS_QC_BOKEH_SUPPORTED := true
@@ -45,7 +45,7 @@ LOCAL_SRC_FILES += \
         HAL3/QCamera3CropRegionMapper.cpp \
         HAL3/QCamera3StreamMem.cpp
 
-ifeq (1,$(filter 1,$(shell echo "$$(( $(PLATFORM_SDK_VERSION) >= 31 ))" )))
+ifeq ($(call math_gt_or_eq,$(PLATFORM_SDK_VERSION),31),true)
 LOCAL_CFLAGS := -Wall -Wextra -Werror -Wno-compound-token-split-by-macro
 else
 LOCAL_CFLAGS := -Wall -Wextra -Werror
@@ -88,7 +88,7 @@ LOCAL_CFLAGS += -DHAS_MULTIMEDIA_HINTS -D_ANDROID
 ifeq ($(ENABLE_MULTICAM_SUPPORT), true)
 LOCAL_CFLAGS += -DUSE_HAL_3_5
 else
-ifeq (1,$(filter 1,$(shell echo "$$(( $(PLATFORM_SDK_VERSION) <= 23 ))" )))
+ifeq ($(call math_lt,$(PLATFORM_SDK_VERSION),24),true)
 LOCAL_CFLAGS += -DUSE_HAL_3_3
 endif
 endif
@@ -155,6 +155,8 @@ LOCAL_HEADER_LIBRARIES += libhardware_headers
 LOCAL_C_INCLUDES += \
         hardware/qcom/camera/QCamera2/HAL
 
+LOCAL_HEADER_LIBRARIES += qti_camera_kernel_uapi
+
 ifeq ($(TARGET_COMPILE_WITH_MSM_KERNEL),true)
 LOCAL_C_INCLUDES += $(TARGET_OUT_INTERMEDIATES)/KERNEL_OBJ/usr/include
 LOCAL_ADDITIONAL_DEPENDENCIES := $(TARGET_OUT_INTERMEDIATES)/KERNEL_OBJ/usr
@@ -186,6 +188,7 @@ LOCAL_SHARED_LIBRARIES := liblog libhardware libutils libcutils libdl libsync
 LOCAL_SHARED_LIBRARIES += libmmcamera_interface libmmjpeg_interface libui libcamera_metadata
 LOCAL_SHARED_LIBRARIES += libqdMetaData libqservice libbinder
 LOCAL_SHARED_LIBRARIES += libcutils libdl libhal_dbg
+LOCAL_SHARED_LIBRARIES += libion libdmabufheap libvmmem
 ifneq ($(TARGET_KERNEL_VERSION),$(filter $(TARGET_KERNEL_VERSION),3.18 4.4 4.9))
 LOCAL_SHARED_LIBRARIES += libion
 LOCAL_CFLAGS += -DVIDEO_EXPLICIT_UBWC

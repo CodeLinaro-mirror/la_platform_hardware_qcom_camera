@@ -22,7 +22,7 @@ LOCAL_CFLAGS += -D_ANDROID_ -DQCAMERA_REDEFINE_LOG
 
 # System header file path prefix
 LOCAL_CFLAGS += -DSYSTEM_HEADER_PREFIX=sys
-ifeq (1,$(filter 1,$(shell echo "$$(( $(PLATFORM_SDK_VERSION) >= 31 ))" )))
+ifeq ($(call math_gt_or_eq,$(PLATFORM_SDK_VERSION),31),true)
 LOCAL_CFLAGS += -Wno-compound-token-split-by-macro
 endif
 
@@ -104,11 +104,12 @@ else
 endif
 LOCAL_CFLAGS += -Wall -Wextra -Werror
 
+# Include path for Camera Kernel UAPI headers
+LOCAL_HEADER_LIBRARIES += qti_camera_kernel_uapi
+
 LOCAL_SHARED_LIBRARIES:= \
          libcutils libdl liblog libmmcamera_interface
-ifneq ($(TARGET_KERNEL_VERSION),$(filter $(TARGET_KERNEL_VERSION),3.18 4.4 4.9))
-LOCAL_SHARED_LIBRARIES += libion
-endif
+LOCAL_SHARED_LIBRARIES += libion libdmabufheap
 LOCAL_MODULE_TAGS := optional
 
 LOCAL_32_BIT_ONLY := $(BOARD_QTI_CAMERA_32BIT_ONLY)
@@ -139,7 +140,7 @@ LOCAL_CFLAGS += -D_ANDROID_ -DQCAMERA_REDEFINE_LOG
 
 # System header file path prefix
 LOCAL_CFLAGS += -DSYSTEM_HEADER_PREFIX=sys
-ifeq (1,$(filter 1,$(shell echo "$$(( $(PLATFORM_SDK_VERSION) >= 31 ))" )))
+ifeq ($(call math_gt_or_eq,$(PLATFORM_SDK_VERSION),31),true)
 LOCAL_CFLAGS += -Wno-compound-token-split-by-macro
 endif
 
@@ -222,11 +223,12 @@ else
 endif
 LOCAL_CFLAGS += -Wall -Wextra -Werror
 
+# Include path for Camera Kernel UAPI headers
+LOCAL_HEADER_LIBRARIES += qti_camera_kernel_uapi
+
 LOCAL_SHARED_LIBRARIES:= \
          libcutils libdl liblog libmmcamera_interface
-ifneq ($(TARGET_KERNEL_VERSION),$(filter $(TARGET_KERNEL_VERSION),3.18 4.4 4.9))
-LOCAL_SHARED_LIBRARIES += libion
-endif
+LOCAL_SHARED_LIBRARIES += libion libdmabufheap
 LOCAL_MODULE_TAGS := optional
 
 LOCAL_32_BIT_ONLY := $(BOARD_QTI_CAMERA_32BIT_ONLY)
