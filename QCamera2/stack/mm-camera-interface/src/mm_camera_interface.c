@@ -3426,26 +3426,14 @@ int mm_camera_module_event_handler(uint32_t session_id, cam_event_t *event)
    return TRUE;
 }
 
-#ifdef USE_4_9_DEFS
 static int mm_camera_util_match_subdev_49(struct media_entity_desc entity,
      uint32_t gid, uint32_t type __unused)
 {
      return (entity.type == gid);
 }
-#else
-static int mm_camera_util_match_subdev(struct media_entity_desc entity,
-     uint32_t gid, uint32_t type)
-{
-     return (entity.type == type && entity.group_id == gid);
-}
-#endif
 
 int mm_camera_util_match_subdev_type(struct media_entity_desc entity,
      uint32_t gid, uint32_t type)
 {
-     #ifdef USE_4_9_DEFS
      return mm_camera_util_match_subdev_49(entity, gid, type);
-     #else
-     return mm_camera_util_match_subdev(entity, gid, type);
-     #endif
 }
