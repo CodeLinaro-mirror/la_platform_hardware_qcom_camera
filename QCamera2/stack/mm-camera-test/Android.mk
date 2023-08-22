@@ -1,3 +1,4 @@
+ifeq ($(strip $(MM_CAMERA_USE_TEST_APP)),true)
 OLD_LOCAL_PATH := $(LOCAL_PATH)
 LOCAL_PATH:=$(call my-dir)
 
@@ -240,3 +241,4 @@ include $(SDCLANG_COMMON_DEFS)
 include $(BUILD_SHARED_LIBRARY)
 
 LOCAL_PATH := $(OLD_LOCAL_PATH)
+endif
