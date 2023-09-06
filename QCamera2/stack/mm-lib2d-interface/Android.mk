@@ -32,7 +32,7 @@ LOCAL_C_INCLUDES += \
 
 LOCAL_HEADER_LIBRARIES := libutils_headers
 LOCAL_HEADER_LIBRARIES += qti_camera_kernel_uapi
-LOCAL_HEADER_LIBRARIES += qti_camera_imglib_headers
+LOCAL_HEADER_LIBRARIES += qti_camera_common_headers
 ifeq ($(strip $(TARGET_USES_ION)),true)
     LOCAL_CFLAGS += -DUSE_ION
 endif
