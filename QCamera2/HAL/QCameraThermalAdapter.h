@@ -78,7 +78,7 @@ private:
     void *mHandle;
     int (*mRegister)(char *name,
             int (*callback)(int, void *userdata, void *data), void *data);
-    int (*mUnregister)(int handle);
+    void (*mUnregister)(int handle);
     int (*mSetPerfLevel)(char *client_name, int req_data);
     void (*mReset)(char *client_name);
     int mCameraHandle;
