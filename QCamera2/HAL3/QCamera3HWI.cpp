@@ -2891,7 +2891,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                     padding_info.height_padding = CAM_PAD_TO_512;
                     padding_info.usage = newStream->usage;
                     mStreamConfigInfo[index].type[stream_index] = CAM_STREAM_TYPE_CALLBACK;
-                    if ((m_bIs4KVideo && !isZsl) || (bSmallJpegSize && !isZsl)) {
+                    if ((m_bIsVideo && !isZsl) || (bSmallJpegSize && !isZsl)) {
                         mStreamConfigInfo[index].postprocess_mask[stream_index] =
                                 CAM_QCOM_FEATURE_PP_SUPERSET_HAL3;
                         /* Remove rotation if it is not supported
@@ -3012,7 +3012,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                     mStreamConfigInfo[index].type[stream_index] = CAM_STREAM_TYPE_SNAPSHOT;
                     // No need to check bSmallJpegSize if ZSL is present
                     //since JPEG uses ZSL stream
-                    if ((m_bIs4KVideo && !isZsl) || (bSmallJpegSize && !isZsl)) {
+                    if ((m_bIsVideo && !isZsl) || (bSmallJpegSize && !isZsl)) {
                         mStreamConfigInfo[index].postprocess_mask[stream_index] =
                                 CAM_QCOM_FEATURE_PP_SUPERSET_HAL3;
                         /* Remove rotation if it is not supported
@@ -3351,7 +3351,7 @@ int QCamera3HardwareInterface::configureStreamsPerfLocked(
                                 m_bIs4KVideo, isZsl, mMetadataChannel,
                                 maxSnapshotBuffers,
                                 IS_SNAP_ZSL,
-                                (m_bIsVideo && !m_bIs4KVideo));
+                                false);
                         if (mPictureChannel == NULL) {
                             LOGE("allocation of channel failed");
                             pthread_mutex_unlock(&mMutex);
