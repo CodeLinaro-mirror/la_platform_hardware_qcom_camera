@@ -44,9 +44,9 @@ namespace qcamera {
 #define PERF_LOCK_BOKEH_SNAP_TIMEOUT_MS 5000
 #define PERF_LOCK_POWERHINT_PREVIEW_ENCODE 4913
 #define PERF_LOCK_POWERHINT_HFR_ENCODE 4915
-typedef int32_t (*perfLockAcquire)(int, int, int[], int);
-typedef int32_t (*perfLockRelease)(int);
-typedef int32_t  (*perf_hint)(int, char *, int, int);
+typedef int (*perfLockAcquire)(int, int, int[], int);
+typedef int (*perfLockRelease)(int);
+typedef int (*perf_hint)(int, const char *, int, int);
 
 typedef enum {
     PERF_LOCK_OPEN_CAMERA,
